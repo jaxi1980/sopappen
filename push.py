@@ -56,7 +56,7 @@ def send_push(text, subs):
     for sub in subs:
         try:
             webpush(sub, payload, vapid_private_key=os.environ["VAPID_PRIVATE_KEY"],
-                    vapid_claims={"sub": "mailto:sopappen@example.invalid"}, ttl=6 * 3600)
+                    vapid_claims={"sub": "https://jaxi1980.github.io"}, ttl=6 * 3600)
             print("Skickat till", sub["endpoint"][:40])
         except WebPushException as e:
             print("Misslyckades:", e, file=sys.stderr)
