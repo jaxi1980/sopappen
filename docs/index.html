@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sopappen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2f5d3a">
+<script src="config.js"></script>
+<style>
+  :root { --bg:#f4f1ea; --card:#fff; --ink:#1f2a22; --muted:#5f6b62; --accent:#2f5d3a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink);
+         padding:calc(env(safe-area-inset-top) + 20px) 18px 40px; }
+  h1 { font-size:28px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border-radius:16px; padding:16px 18px; margin-bottom:12px;
+          box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .card.next { border-left:6px solid var(--accent); }
+  .when { font-size:22px; font-weight:650; }
+  .what { font-weight:600; }
+  .meta { color:var(--muted); font-size:15px; }
+  button { width:100%; font:inherit; font-weight:600; padding:14px; border:0; border-radius:12px;
+           background:var(--accent); color:#fff; margin-top:8px; }
+  button.secondary { background:#e3e7e1; color:var(--ink); }
+  #status { color:var(--muted); font-size:15px; margin-top:10px; }
+  textarea { width:100%; height:110px; font:12px ui-monospace, monospace; margin-top:8px; border-radius:8px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<h1>Sopappen</h1>
+<p class="sub" id="sub">Hämtning vid huset</p>
+<div id="list"></div>
+
+<div class="card" id="notify">
+  <div class="what">Notis kl 19 kvällen före</div>
+  <div class="meta" id="howto"></div>
+  <button id="enable">Slå på notiser</button>
+  <div id="status"></div>
+  <div id="subbox" class="hidden">
+    <div class="meta">Klart på den här telefonen. Kopiera koden nedan och skicka den till Claude en gång, så kopplas telefonen in.</div>
+    <textarea id="subjson" readonly></textarea>
+    <button class="secondary" id="copy">Kopiera koden</button>
+  </div>
+</div>
+
+<script>
+const fmt = new Intl.DateTimeFormat("sv-SE", {weekday:"long", day:"numeric", month:"long"});
+function daysUntil(iso) {
+  const t = new Date(); t.setHours(0,0,0,0);
+  return Math.round((new Date(iso + "T00:00:00") - t) / 864e5);
+}
+function rel(n) { return n === 0 ? "I dag" : n === 1 ? "I morgon" : `Om ${n} dagar`; }
+
+fetch("schedule.json", {cache:"no-store"}).then(r => r.json()).then(s => {
+  const items = s.items.slice().sort((a, b) => a.date.localeCompare(b.date));
+  document.getElementById("list").innerHTML = items.map((x, i) => {
+    const n = daysUntil(x.date), d = fmt.format(new Date(x.date + "T00:00:00"));
+    return `<div class="card${i === 0 ? " next" : ""}">
+      <div class="when">${rel(n)}</div>
+      <div class="what">${x.label}</div>
+      <div class="meta">${d.charAt(0).toUpperCase() + d.slice(1)} · ${x.frequency.toLowerCase()}</div></div>`;
+  }).join("");
+  document.getElementById("sub").textContent = `Uppdaterat ${s.updated}`;
+}).catch(() => { document.getElementById("list").textContent = "Kunde inte läsa schemat."; });
+
+const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+const status = document.getElementById("status");
+document.getElementById("howto").textContent = standalone
+  ? "Tryck på knappen och välj Tillåt."
+  : "Lägg först till appen på hemskärmen: tryck på Dela och välj Lägg till på hemskärmen. Öppna den sedan därifrån.";
+if (!standalone) document.getElementById("enable").classList.add("hidden");
+
+function b64ToBytes(b64) {
+  const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function showSub(sub) {
+  document.getElementById("subjson").value = JSON.stringify(sub);
+  document.getElementById("subbox").classList.remove("hidden");
+  document.getElementById("enable").textContent = "Notiser är på";
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then(async reg => {
+    const sub = await reg.pushManager?.getSubscription();
+    if (sub) showSub(sub);
+  });
+}
+document.getElementById("enable").onclick = async () => {
+  try {
+    if (await Notification.requestPermission() !== "granted") { status.textContent = "Notiser nekades. Ändra under Inställningar > Notiser > Sopor."; return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(window.VAPID_PUBLIC_KEY)});
+    showSub(sub);
+  } catch (e) { status.textContent = "Det gick inte: " + e.message; }
+};
+document.getElementById("copy").onclick = async () => {
+  await navigator.clipboard.writeText(document.getElementById("subjson").value);
+  status.textContent = "Kopierat.";
+};
+</script>
+</body>
+</html>

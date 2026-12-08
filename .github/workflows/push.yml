@@ -1,0 +1,33 @@
+name: Sopnotis
+on:
+  schedule:
+    - cron: "0 17 * * *"   # 19 svensk sommartid
+    - cron: "0 18 * * *"   # 19 svensk vintertid
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Skicka en testnotis nu (1 = ja)"
+        default: "0"
+permissions:
+  contents: write
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pywebpush==2.0.3
+      - run: python push.py
+        env:
+          ADDRESS: ${{ secrets.ADDRESS }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          SUBSCRIPTIONS: ${{ secrets.SUBSCRIPTIONS }}
+          FORCE: ${{ github.event.inputs.force }}
+      - name: Spara uppdaterat schema
+        run: |
+          git config user.name "sopappen"
+          git config user.email "sopappen@users.noreply.github.com"
+          git add docs/schedule.json
+          git diff --cached --quiet || (git commit -m "Uppdatera schema" && git push)
