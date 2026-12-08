@@ -1,17 +1,30 @@
 """Sopappen: hämtar schemat från SVOA, sparar docs/schedule.json och
 skickar web push kl 19 (svensk tid) kvällen före hämtning.
 
-Hemligheter (GitHub secrets): ADDRESS, VAPID_PRIVATE_KEY, SUBSCRIPTIONS
-(JSON-lista med push-prenumerationer från appen).
+Enda GitHub-hemligheten är VAPID_PRIVATE_KEY. Adress och telefonernas
+push-prenumerationer ligger krypterade i private.enc (se seal.py), med en
+nyckel som härleds ur VAPID_PRIVATE_KEY.
 """
-import json, os, sys, urllib.parse, urllib.request
+import base64, hashlib, json, os, sys, urllib.parse, urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Stockholm")
 SVOA = "https://www.stockholmvattenochavfall.se/villa-och-radhus/avfallstjanster/nar-kommer-sopbilen/Search?address="
-OUT = Path(__file__).parent / "docs" / "schedule.json"
+ROOT = Path(__file__).parent
+OUT = ROOT / "docs" / "schedule.json"
+SEALED = ROOT / "private.enc"
+
+
+def fernet():
+    from cryptography.fernet import Fernet
+    seed = ("sopappen:" + os.environ["VAPID_PRIVATE_KEY"]).encode()
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(seed).digest()))
+
+
+def load_private():
+    return json.loads(fernet().decrypt(SEALED.read_bytes()))
 LABELS = [("restavfall", "Restavfall och matavfall"), ("papper", "Kartong/papper och plast"), ("glas", "Glas och metall")]
 
 
@@ -37,9 +50,8 @@ def message_for(schedule, now):
     return "I morgon hämtas " + " samt ".join(items) + ". Ställ ut kärlen i kväll!"
 
 
-def send_push(text):
+def send_push(text, subs):
     from pywebpush import webpush, WebPushException
-    subs = json.loads(os.environ.get("SUBSCRIPTIONS") or "[]")
     payload = json.dumps({"title": "Sopor i morgon", "body": text})
     for sub in subs:
         try:
@@ -52,7 +64,8 @@ def send_push(text):
 
 def main():
     now = datetime.now(TZ)
-    schedule = fetch_schedule(os.environ["ADDRESS"])
+    private = load_private()
+    schedule = fetch_schedule(private["address"])
     old = json.loads(OUT.read_text()).get("items") if OUT.exists() else None
     if old != schedule:  # skriv bara vid ändring, så att repot inte får en commit per kväll
         OUT.write_text(json.dumps({"updated": now.date().isoformat(), "items": schedule},
@@ -68,7 +81,7 @@ def main():
     if text:
         print(text)
         if os.environ.get("DRY_RUN") != "1":
-            send_push(text)
+            send_push(text, private.get("subscriptions", []))
     else:
         print("Ingen hämtning i morgon.")
 

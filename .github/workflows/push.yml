@@ -21,9 +21,7 @@ jobs:
       - run: pip install pywebpush==2.0.3
       - run: python push.py
         env:
-          ADDRESS: ${{ secrets.ADDRESS }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-          SUBSCRIPTIONS: ${{ secrets.SUBSCRIPTIONS }}
           FORCE: ${{ github.event.inputs.force }}
       - name: Spara uppdaterat schema
         run: |
